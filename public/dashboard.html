@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel OCR - Monitoramento</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; padding: 0; }
+        .fade-in { animation: fadeIn 0.5s; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    </style>
+</head>
+<body>
+    <div id="app"></div>
+
+    <script>
+        let placas = [];
+        let logs = [];
+        let stats = {
+            total: 0,
+            hoje: 0,
+            ultimaPlaca: null,
+            cameraOnline: false,
+            ultimoHeartbeat: null
+        };
+
+        async function carregarDados() {
+            try {
+                // Carrega placas
+                const resPlacas = await fetch('/api/placas');
+                placas = await resPlacas.json();
+                
+                // Carrega logs
+                const resLogs = await fetch('/api/logs');
+                logs = await resLogs.json();
+                
+                // Carrega status
+                const resStatus = await fetch('/api/status');
+                const status = await resStatus.json();
+                
+                // Calcula stats
+                const hoje = new Date().toDateString();
+                const placasHoje = placas.filter(p => 
+                    new Date(p.timestamp).toDateString() === hoje
+                );
+                
+                const tempoDesdeHeartbeat = status ? (Date.now() - status.timestamp) : 999999;
+                
+                stats = {
+                    total: placas.length,
+                    hoje: placasHoje.length,
+                    ultimaPlaca: placas[0] || null,
+                    cameraOnline: tempoDesdeHeartbeat < 10000,
+                    ultimoHeartbeat: status?.timestamp || null
+                };
+                
+                renderizar();
+            } catch (error) {
+                console.error('Erro ao carregar dados:', error);
+            }
+        }
+
+        async function limparDados() {
+            if (!confirm('Deseja limpar todos os dados?')) return;
+            
+            try {
+                await fetch('/api/dados', { method: 'DELETE' });
+                alert('Dados limpos com sucesso!');
+                carregarDados();
+            } catch (error) {
+                alert('Erro ao limpar dados: ' + error.message);
+            }
+        }
+
+        function formatarData(timestamp) {
+            return new Date(timestamp).toLocaleString('pt-BR');
+        }
+
+        function formatarTempo(timestamp) {
+            if (!timestamp) return 'Nunca';
+            const segundos = Math.floor((Date.now() - timestamp) / 1000);
+            if (segundos < 60) return `${segundos}s atrás`;
+            const minutos = Math.floor(segundos / 60);
+            if (minutos < 60) return `${minutos}min atrás`;
+            const horas = Math.floor(minutos / 60);
+            return `${horas}h atrás`;
+        }
+
+        function renderizar() {
+            const app = document.getElementById('app');
+            
+            app.innerHTML = `
+                <div class="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white p-6">
+                    <!-- Header -->
+                    <div class="mb-8">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-3">
+                                <div class="bg-blue-500 p-3 rounded-xl">
+                                    <svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                                        <circle cx="12" cy="13" r="4"/>
+                                    </svg>
+                                </div>
+                                <div>
+                                    <h1 class="text-3xl font-bold">Monitoramento OCR</h1>
+                                    <p class="text-slate-400">Sistema de Reconhecimento de Placas</p>
+                                </div>
+                            </div>
+                            <button onclick="limparDados()" class="px-4 py-2 bg-red-500 hover:bg-red-600 rounded-lg transition-colors">
+                                Limpar Dados
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Stats Cards -->
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                        <div class="bg-slate-800/50 backdrop-blur border border-slate-700 rounded-xl p-6">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-slate-400">Status Câmera</span>
+                                <svg width="20" height="20" fill="none" stroke="${stats.cameraOnline ? '#10b981' : '#ef4444'}" stroke-width="2" viewBox="0 0 24 24">
+                                    <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+                                    <path d="M1.42 9a16 16 0 0 1 21.16 0"/>
+                                    <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+                                    <line x1="12" y1="20" x2="12.01" y2="20"/>
+                                </svg>
+                            </div>
+                            <div class="text-2xl font-bold ${stats.cameraOnline ? 'text-green-500' : 'text-red-500'}">
+                                ${stats.cameraOnline ? 'ONLINE' : 'OFFLINE'}
+                            </div>
+                            <div class="text-xs text-slate-500 mt-1">
+                                ${formatarTempo(stats.ultimoHeartbeat)}
+                            </div>
+                        </div>
+
+                        <div class="bg-slate-800/50 backdrop-blur border border-slate-700 rounded-xl p-6">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-slate-400">Total de Placas</span>
+                            </div>
+                            <div class="text-3xl font-bold text-blue-500">${stats.total}</div>
+                        </div>
+
+                        <div class="bg-slate-800/50 backdrop-blur border border-slate-700 rounded-xl p-6">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-slate-400">Placas Hoje</span>
+                            </div>
+                            <div class="text-3xl font-bold text-purple-500">${stats.hoje}</div>
+                        </div>
+
+                        <div class="bg-slate-800/50 backdrop-blur border border-slate-700 rounded-xl p-6">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-slate-400">Última Placa</span>
+                            </div>
+                            <div class="text-2xl font-bold text-green-500">
+                                ${stats.ultimaPlaca?.placa || '-'}
+                            </div>
+                            <div class="text-xs text-slate-500 mt-1">
+                                ${stats.ultimaPlaca ? formatarTempo(stats.ultimaPlaca.timestamp) : '-'}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Main Content -->
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <!-- Placas -->
+                        <div class="bg-slate-800/50 backdrop-blur border border-slate-700 rounded-xl p-6">
+                            <h2 class="text-xl font-bold mb-4">🚗 Placas Detectadas</h2>
+                            <div class="space-y-3 max-h-[500px] overflow-y-auto">
+                                ${placas.length === 0 ? `
+                                    <div class="text-center py-12 text-slate-500">
+                                        <p>Nenhuma placa detectada ainda</p>
+                                    </div>
+                                ` : placas.map(placa => `
+                                    <div class="bg-slate-700/50 border border-slate-600 rounded-lg p-4 hover:bg-slate-700 transition-colors fade-in">
+                                        <div class="flex items-center justify-between mb-2">
+                                            <span class="text-2xl font-mono font-bold text-blue-400">
+                                                ${placa.placa}
+                                            </span>
+                                            <span class="text-xs text-slate-400">
+                                                ${formatarData(placa.timestamp)}
+                                            </span>
+                                        </div>
+                                        <div class="text-sm text-slate-400">
+                                            <div>Câmera: ${placa.camera || 'IPC'}</div>
+                                            <div>MAC: ${placa.mac || '-'}</div>
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+
+                        <!-- Logs -->
+                        <div class="bg-slate-800/50 backdrop-blur border border-slate-700 rounded-xl p-6">
+                            <h2 class="text-xl font-bold mb-4">📊 Logs do Sistema</h2>
+                            <div class="space-y-2 max-h-[500px] overflow-y-auto font-mono text-sm">
+                                ${logs.length === 0 ? `
+                                    <div class="text-center py-12 text-slate-500">
+                                        <p>Nenhum log disponível</p>
+                                    </div>
+                                ` : logs.slice(-50).reverse().map(log => `
+                                    <div class="p-3 rounded border ${
+                                        log.tipo === 'placa' 
+                                            ? 'bg-blue-900/20 border-blue-700/50 text-blue-300'
+                                            : log.tipo === 'heartbeat'
+                                            ? 'bg-green-900/20 border-green-700/50 text-green-300'
+                                            : 'bg-slate-700/30 border-slate-600/50 text-slate-300'
+                                    } fade-in">
+                                        <div class="text-xs text-slate-400 mb-1">
+                                            ${formatarData(log.timestamp)}
+                                        </div>
+                                        <div>${log.mensagem}</div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-6 text-center text-slate-500 text-sm">
+                        <p>Atualização automática a cada 2 segundos</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Inicia
+        carregarDados();
+        setInterval(carregarDados, 2000);
+    </script>
+</body>
+</html>
